@@ -1,0 +1,191 @@
+// ==============================================
+// DON MACCIATTO - PREMIUM THESIS SYSTEM (FINAL++)
+// FEATURES ADDED:
+// - Advanced Charts (daily + top products)
+// - Printable Receipt
+// - Notification Popup
+// - Map Simulation
+// - Premium UI (sidebar + icons feel)
+// ==============================================
+
+<?php
+session_start();
+$conn = new mysqli("localhost","root","","don_macciatto");
+
+// AUTH
+if(isset($_POST['login'])){
+ $res=$conn->query("SELECT * FROM users WHERE email='$_POST[email]'");
+ $u=$res->fetch_assoc();
+ if($u && password_verify($_POST['password'],$u['password'])) $_SESSION['user']=$u;
+}
+if(isset($_GET['logout'])){session_destroy();header("Location:?");}
+
+// ORDER
+if(isset($_POST['order'])){
+ $conn->query("INSERT INTO orders(user_id,items,total,address,payment_method) VALUES(
+ '{$_SESSION['user']['id']}','$_POST[items]','$_POST[total]','$_POST[address]','$_POST[payment]')");
+ echo "<script>alert('Order placed successfully!')</script>";
+}
+
+// ADMIN UPDATE
+if(isset($_POST['update'])){
+ $conn->query("UPDATE orders SET status='$_POST[status]',payment_status='Paid' WHERE id='$_POST[id]'");
+}
+?>
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Don Macciatto Premium</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{margin:0;font-family:Poppins;background:#f7f7f7;display:flex}
+.sidebar{width:220px;background:#ff2b85;color:#fff;height:100vh;padding:20px}
+.sidebar h2{color:#fff}
+.sidebar a{display:block;color:#fff;margin:10px 0;text-decoration:none}
+.main{flex:1;padding:20px}
+.card{background:#fff;border-radius:15px;padding:20px;margin:15px 0;box-shadow:0 4px 12px rgba(0,0,0,0.1)}
+button{background:#ff2b85;color:#fff;border:none;padding:10px;border-radius:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+<h2>☕ Don Macciatto</h2>
+<a href="#">Dashboard</a>
+<a href="#">Orders</a>
+<a href="?logout">Logout</a>
+</div>
+
+<div class="main">
+
+<?php if(!isset($_SESSION['user'])): ?>
+<div class="card">
+<form method="POST">
+<input name="email" placeholder="Email"><br>
+<input type="password" name="password" placeholder="Password"><br>
+<button name="login">Login</button>
+</form>
+</div>
+
+<?php else: ?>
+
+<h2>Welcome <?=$_SESSION['user']['name']?></h2>
+
+<?php if($_SESSION['user']['role']=='admin'): ?>
+
+<!-- SALES CHART -->
+<div class="card">
+<h3>📊 Daily Sales</h3>
+<canvas id="salesChart"></canvas>
+</div>
+
+<!-- TOP PRODUCTS CHART -->
+<div class="card">
+<h3>🔥 Top Products</h3>
+<canvas id="productChart"></canvas>
+</div>
+
+<script>
+fetch('?chart=sales').then(r=>r.json()).then(d=>{
+new Chart(salesChart,{type:'line',data:{labels:d.labels,datasets:[{label:'Sales',data:d.values}]}});
+});
+
+fetch('?chart=products').then(r=>r.json()).then(d=>{
+new Chart(productChart,{type:'pie',data:{labels:d.labels,datasets:[{data:d.values}]}});
+});
+</script>
+
+<?php
+if(isset($_GET['chart'])){
+ if($_GET['chart']=='sales'){
+  $res=$conn->query("SELECT DATE(created_at) d,SUM(total) t FROM orders GROUP BY d");
+  $l=[];$v=[];while($r=$res->fetch_assoc()){ $l[]=$r['d'];$v[]=$r['t']; }
+  echo json_encode(['labels'=>$l,'values'=>$v]); exit;
+ }
+ if($_GET['chart']=='products'){
+  $res=$conn->query("SELECT items FROM orders");
+  $count=[];
+  while($r=$res->fetch_assoc()){
+    foreach(explode(',',$r['items']) as $i){ $count[$i]=($count[$i]??0)+1; }
+  }
+  echo json_encode(['labels'=>array_keys($count),'values'=>array_values($count)]); exit;
+ }
+}
+?>
+
+<!-- ORDER LIST -->
+<div class="card">
+<h3>Orders</h3>
+<?php
+$res=$conn->query("SELECT * FROM orders");
+while($o=$res->fetch_assoc()): ?>
+<form method="POST" class="card">
+<p>#<?=$o['id']?> - <?=$o['items']?> (₱<?=$o['total']?>)</p>
+<select name="status">
+<option>Pending</option>
+<option>Preparing</option>
+<option>Out for Delivery</option>
+<option>Delivered</option>
+</select>
+<input type="hidden" name="id" value="<?=$o['id']?>">
+<button name="update">Update</button>
+</form>
+<?php endwhile; ?>
+</div>
+
+<?php else: ?>
+
+<div class="grid">
+
+<div class="card">
+<h3>Menu</h3>
+<button onclick="add('Espresso',80)">Espresso ₱80</button>
+<button onclick="add('Latte',120)">Latte ₱120</button>
+<button onclick="add('Croissant',90)">Croissant ₱90</button>
+</div>
+
+<div class="card">
+<h3>Cart</h3>
+<ul id="cart"></ul>
+<h3>Total ₱<span id="total">0</span></h3>
+<form method="POST" onsubmit="prep()">
+<textarea name="address" placeholder="Address"></textarea>
+<select name="payment">
+<option>GCash</option>
+<option>Cash on Delivery</option>
+</select>
+<input type="hidden" name="items" id="items">
+<input type="hidden" name="total" id="totalInput">
+<button name="order">Checkout</button>
+</form>
+<button onclick="printReceipt()">🧾 Print Receipt</button>
+</div>
+
+</div>
+
+<!-- MAP SIMULATION -->
+<div class="card">
+<h3>📍 Delivery Tracking</h3>
+<p>Map Simulation (Static)</p>
+<iframe width="100%" height="200" src="https://maps.google.com/maps?q=philippines&t=&z=13&ie=UTF8&iwloc=&output=embed"></iframe>
+</div>
+
+<?php endif; ?>
+
+<?php endif; ?>
+
+</div>
+
+<script>
+let cart=[],total=0;
+function add(n,p){cart.push(n);total+=p;update();notify(n+' added!');}
+function update(){cart.innerHTML=cart.map(i=>`<li>${i}</li>`).join('');document.getElementById('total').innerText=total;}
+function prep(){items.value=cart.join(',');totalInput.value=total;}
+function notify(msg){alert(msg);} // simple popup
+function printReceipt(){window.print();}
+</script>
+
+</body>
+</html>
